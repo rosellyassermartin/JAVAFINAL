@@ -75,3 +75,30 @@
 [04:45 AM] alice: hello
 [04:46 AM] alice: this is the classrom
 [04:46 AM] yasser: hello guys
+[05:27 AM] *** bob has left the chat. ***
+[05:30 AM] *** ⚠ Disconnected from server. ***
+[05:32 AM] alice: mic test
+[01:07 PM] alice: i am alice im here in the lobby
+[01:18 PM] *** bob has left the chat. ***
+[01:18 PM] *** ⚠ Disconnected from server. ***
+[01:25 PM] alice: alice -lobby
+[01:25 PM] alice: mic test
+[01:26 PM] alice: bob and yasser can ready the old conve
+[01:27 PM] *** bob has left the chat. ***
+[01:27 PM] *** yasser has left the chat. ***
+[01:28 PM] *** yasser has joined the chat! ***
+[01:28 PM] *** bob has joined the chat! ***
+[01:30 PM] *** alice has joined the room. ***
+[01:31 PM] bob: mic test
+[01:31 PM] *** bob has left the room. ***
+[01:31 PM] *** bob has left the chat. ***
+[01:35 PM] *** alice has joined the room. ***
+[01:35 PM] alice: alice room general
+[01:35 PM] *** bob has joined the room. ***
+[01:35 PM] bob: mic test general
+[01:36 PM] alice: why i dont receive the old conve
+[01:36 PM] *** yasser has left the chat. ***
+[01:36 PM] *** yasser has joined the chat! ***
+[01:44 PM] *** ⚠ Disconnected from server. ***
+[01:46 PM] alice: mic test
+[01:46 PM] [PM] yasser → alice: hello alice

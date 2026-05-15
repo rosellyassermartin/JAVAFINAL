@@ -254,7 +254,7 @@
 
         public static void main(String[] args) {
             SwingUtilities.invokeLater(() -> {
-                try {
+                try {   
                     UIManager.setLookAndFeel(
                         "javax.swing.plaf.nimbus.NimbusLookAndFeel");
                 } catch (Exception ignored) {}

@@ -13,14 +13,14 @@ import java.util.List;
 /**
  * ClientGUI.java — Main chat window with Login, Rooms, and Typing Indicator.
  *
- * FIX: Server IP is now hardcoded to 172.168.11.10 — no manual input needed.
- *      Change this IP to match PC1's actual IP in the comlab.
+ * FIX: Chat window is now cleared when switching rooms so messages
+ *      from Room A never appear in Room B. (Feature 12 - Chat Room System)
  */
 public class ClientGUI extends JFrame {
 
     // ── Network config ─────────────────────────────────────────────────────
     private static final int    SERVER_PORT = 5000;
-    private static final String SERVER_IP   = "172.168.11.10"; // ← Change this to PC1's IP
+    private static final String SERVER_IP   = "127.0.0.1"; // ← Change this to PC1's IP
 
     // ── Core objects ───────────────────────────────────────────────────────
     private ChatClient         client;
@@ -59,6 +59,10 @@ public class ClientGUI extends JFrame {
     // ── Typing debounce ────────────────────────────────────────────────────
     private javax.swing.Timer typingDebounceTimer;
     private boolean           isTyping = false;
+
+    // ── Tracks which room the chat window is currently showing ─────────────
+    // null = Lobby. Used to clear the chat when the user switches rooms.
+    private String currentDisplayRoom = null;
 
     // ── Colors ─────────────────────────────────────────────────────────────
     private static final Color COLOR_MY_MSG      = new Color(0, 100, 200);
@@ -283,6 +287,7 @@ public class ClientGUI extends JFrame {
         createBtn.setFont(new Font("SansSerif", Font.PLAIN, 11));
         leaveBtn.setFont(new Font("SansSerif", Font.PLAIN, 11));
 
+        // Join the selected room from the list
         joinBtn.addActionListener(e -> {
             String selected = roomJList.getSelectedValue();
             if (selected == null) {
@@ -291,10 +296,12 @@ public class ClientGUI extends JFrame {
                     JOptionPane.WARNING_MESSAGE);
                 return;
             }
+            // Room list items look like "General (2)" — extract just the name
             String roomName = selected.split(" ")[0].trim();
             client.joinRoom(roomName);
         });
 
+        // Create a new room and auto-join it
         createBtn.addActionListener(e -> {
             String roomName = JOptionPane.showInputDialog(
                 this, "Enter new room name:", "Create Room",
@@ -304,6 +311,7 @@ public class ClientGUI extends JFrame {
             }
         });
 
+        // Leave the current room and return to Lobby
         leaveBtn.addActionListener(e -> {
             if (client.getCurrentRoom() == null) {
                 appendSystemText("You are already in the Lobby.", COLOR_SYSTEM_MSG);
@@ -511,7 +519,7 @@ public class ClientGUI extends JFrame {
     }
 
     // ══════════════════════════════════════════════════════════════════════
-    // ROOM HANDLING
+    // ROOM HANDLING  ← FIXED SECTION
     // ══════════════════════════════════════════════════════════════════════
 
     private void handleRoomAction(Message msg) {
@@ -520,21 +528,47 @@ public class ClientGUI extends JFrame {
 
         switch (action) {
             case "ROOM_LIST":
+                // Just update the room list panel on the left — no chat change needed
                 updateRoomList(msg.getContent());
                 break;
 
             case "SUCCESS":
                 String roomName = msg.getRoomName();
+
+                // ── KEY FIX: Clear the chat window when switching rooms ──────
+                // Without this, messages from the old room/lobby stay visible
+                // even after joining a new room.
+                clearChatWindow();
+
+                // Update the window title and the room label on the left
                 setTitle("ChatSystem — " + username + "  |  🏠 " + roomName);
                 currentRoomLabel.setText("🏠 " + roomName);
+
+                // Remember which room we are now displaying
+                currentDisplayRoom = roomName;
+
+                // Show a system message so the user knows they joined
                 appendSystemText("You joined room: " + roomName, COLOR_ROOM_MSG);
+                appendSystemText("── Only messages from this room appear here ──",
+                    COLOR_TIMESTAMP);
+
                 client.requestRoomList();
                 break;
 
             case "LEAVE":
+                // ── KEY FIX: Clear the chat window when returning to Lobby ───
+                // Without this, room messages are still visible in the Lobby view.
+                clearChatWindow();
+
+                // Update title and room label back to Lobby
                 setTitle("ChatSystem — " + username + "  |  Lobby");
                 currentRoomLabel.setText("📍 Lobby");
+
+                // Back to Lobby — no room displayed
+                currentDisplayRoom = null;
+
                 appendSystemText("You returned to the Lobby.", COLOR_SYSTEM_MSG);
+
                 client.requestRoomList();
                 break;
 
@@ -788,6 +822,20 @@ public class ClientGUI extends JFrame {
 
     private void appendRawText(String text, Color color) {
         appendStyledText(text, color, false);
+    }
+
+    /**
+     * Clears the entire chat window.
+     * Called every time the user switches rooms or returns to the Lobby,
+     * so messages from Room A never bleed into Room B's view.
+     */
+    private void clearChatWindow() {
+        try {
+            // Remove all text from the chat document
+            chatDoc.remove(0, chatDoc.getLength());
+        } catch (BadLocationException e) {
+            System.err.println("[GUI] Clear chat error: " + e.getMessage());
+        }
     }
 
     // ── Main ───────────────────────────────────────────────────────────────

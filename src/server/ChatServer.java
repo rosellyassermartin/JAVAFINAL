@@ -12,22 +12,20 @@ import java.util.function.Consumer;
  * ChatServer.java — Fixed version.
  *
  * BUG FIXES:
- *   1. joinRoom() now removes the user from their previous room FIRST
- *      → fixes "user still visible in old room" and wrong member counts.
+ *   1. joinRoom() now sends SUCCESS before HISTORY_LOAD (with a short delay).
+ *      Previously history arrived before SUCCESS, then SUCCESS cleared the
+ *      window and wiped the history. Now: clear first, then load history.
  *
- *   2. announceToRoom() is now called AFTER addMember(), so the joining
- *      user no longer receives their OWN "has joined" message.
+ *   2. broadcastUserList() sends the correct list per client:
+ *      - Lobby clients get the full global user list
+ *      - Room clients get their room-specific member list
  *
- *   3. unregisterClient() only announces leave for the ONE room the user
- *      was actually in — no more duplicate leave messages.
+ *   3. broadcastToLobby() — lobby chat only goes to Lobby clients.
  *
- *   4. FILE_TRANSFER routing now respects rooms (same as BROADCAST).
+ *   4. Lobby history re-sent when user leaves a room back to Lobby.
  *
- *   5. sendRoomUserList() is called after every join/leave so the right
- *      panel always shows only the members of the current room.
- *
- *   6. broadcastRoomList() is called after join/leave so room counts
- *      stay accurate on every client.
+ *   5. History on first connect is delayed 300ms so client listener
+ *      is fully ready before history arrives.
  */
 public class ChatServer {
 
@@ -43,7 +41,7 @@ public class ChatServer {
     private final ConcurrentHashMap<String, ChatRoom> chatRooms
             = new ConcurrentHashMap<>();
 
-    // Shared group history (lobby / no-room messages)
+    // Shared group history (lobby messages)
     private final GroupHistoryManager groupHistory = new GroupHistoryManager();
 
     // Validates username + password before allowing chat
@@ -118,24 +116,26 @@ public class ChatServer {
         connectedClients.put(username, handler);
         log("'" + username + "' joined. Total: " + connectedClients.size());
 
-        // Send global group history (lobby messages)
-        sendGroupHistoryToClient(handler);
-
         broadcastSystemMessage(username + " has joined the chat!");
         broadcastUserList();
-        // NEW: push the user list directly to the newly connected client so
-        // their Online Users panel is filled immediately (they may have missed
-        // the broadcast if their listener thread wasn't ready yet).
+
+        // Push the user list directly to the new client immediately
         sendUserListToClient(handler);
+
         if (onClientUpdate != null) onClientUpdate.run();
+
+        // Send lobby history LAST on a short delay so the client's
+        // listener thread and GUI callbacks are fully ready to receive it.
+        // Sending too early means it arrives before the GUI is set up
+        // and the history silently gets dropped.
+        new Thread(() -> {
+            try { Thread.sleep(300); } catch (InterruptedException ignored) {}
+            sendGroupHistoryToClient(handler);
+        }, "LobbyHistoryDeliveryThread").start();
+
         return true;
     }
 
-    /**
-     * FIX #3: Only announce leave for the ONE room the user was in.
-     * Previously iterated ALL rooms and announced in each one, causing
-     * duplicate leave messages.
-     */
     public synchronized void unregisterClient(String username) {
         if (username == null) return;
         ClientHandler handler = connectedClients.get(username);
@@ -169,11 +169,13 @@ public class ChatServer {
             case BROADCAST:
                 if (message.getRoomName() != null
                         && !message.getRoomName().isEmpty()) {
+                    // Message belongs to a room — route it there only
                     routeRoomBroadcast(message);
                 } else {
-                    // Lobby broadcast (no room selected)
+                    // Lobby broadcast — save to history and send ONLY to
+                    // clients who are NOT inside a room.
                     groupHistory.appendMessage(message.toDisplayString());
-                    broadcastToAll(message);
+                    broadcastToLobby(message);
                     log("[LOBBY] " + message.getSender()
                             + ": " + message.getContent());
                 }
@@ -183,9 +185,6 @@ public class ChatServer {
                 sendPrivateMessage(message);
                 break;
 
-            // FIX #4: Respect room isolation for file transfers.
-            // If sender is in a room, deliver only to that room.
-            // Private file → deliver to receiver + sender only.
             case FILE_TRANSFER:
                 String fileReceiver = message.getReceiver();
                 if (fileReceiver == null || fileReceiver.equals("All")) {
@@ -198,10 +197,10 @@ public class ChatServer {
                         if (room != null) {
                             room.broadcastToRoom(message);
                         } else {
-                            broadcastToAll(message);
+                            broadcastToLobby(message);
                         }
                     } else {
-                        broadcastToAll(message);
+                        broadcastToLobby(message);
                     }
                 } else {
                     sendPrivateMessage(message);
@@ -218,7 +217,6 @@ public class ChatServer {
                 handleTypingIndicator(message);
                 break;
 
-            // NEW: client requests a fresh global user list (e.g. on window open)
             case SERVER_INFO:
                 if ("REQUEST_USER_LIST".equals(message.getContent())) {
                     ClientHandler requester =
@@ -251,7 +249,7 @@ public class ChatServer {
     // ── Room action handler ────────────────────────────────────────────────
     private void handleRoomAction(Message message) {
         String action   = message.getRoomAction();
-        String roomName = message.getContent();   // room name is in content
+        String roomName = message.getContent();
         String sender   = message.getSender();
         ClientHandler senderHandler = connectedClients.get(sender);
         if (senderHandler == null) return;
@@ -301,25 +299,28 @@ public class ChatServer {
     }
 
     /**
-     * FIX #1 + #2:
-     *   - Remove user from previous room BEFORE joining the new one
-     *     (fixes room sync / wrong member counts).
-     *   - Call addMember() BEFORE announceToRoom() so the joining user
-     *     does NOT receive their own "has joined" message.
-     *   - Announce in old room that the user left, so old members see it.
+     * FIX: Send SUCCESS first, then history after a short delay.
+     *
+     * Old order (broken):
+     *   1. Send HISTORY_LOAD  ← history displays
+     *   2. Send SUCCESS       ← GUI clears the window, wiping the history!
+     *
+     * New order (fixed):
+     *   1. Send SUCCESS       ← GUI clears window and sets up the room view
+     *   2. Wait 200ms
+     *   3. Send HISTORY_LOAD  ← history displays in the already-cleared room
      */
     private void joinRoom(ClientHandler handler,
                           String username, String roomName) {
         ChatRoom newRoom = chatRooms.get(roomName);
         if (newRoom == null) return;
 
-        // ── Step 1: Leave previous room cleanly ───────────────────────────
+        // Step 1: Leave previous room cleanly
         String previousRoomName = handler.getCurrentRoom();
         if (previousRoomName != null
                 && !previousRoomName.equals(roomName)) {
             ChatRoom previousRoom = chatRooms.get(previousRoomName);
-            if (previousRoom != null
-                    && previousRoom.hasMember(handler)) {
+            if (previousRoom != null && previousRoom.hasMember(handler)) {
                 previousRoom.removeMember(handler);
                 previousRoom.announceToRoom(
                         username + " has left the room.", nowTime());
@@ -327,42 +328,44 @@ public class ChatServer {
             }
         }
 
-        // ── Step 2: Guard — already in this room ──────────────────────────
+        // Step 2: Guard — already in this room
         if (newRoom.hasMember(handler)) {
-            // Already a member; just re-send confirmation so GUI updates
             sendJoinSuccess(handler, username, roomName, newRoom);
             return;
         }
 
-        // ── Step 3: Add to new room, update handler state ─────────────────
+        // Step 3: Add to new room
         newRoom.addMember(handler);
         handler.setCurrentRoom(roomName);
         log(username + " joined room: " + roomName);
 
-        // ── Step 4: Send room history to the joining client ───────────────
-        List<String> history = newRoom.getHistory();
-        if (!history.isEmpty()) {
-            String historyContent = String.join("\n", history);
-            Message histMsg = new Message(
-                    Message.Type.HISTORY_LOAD,
-                    "Server", username, historyContent);
-            histMsg.setRoomName(roomName);
-            handler.sendMessage(histMsg);
-        }
+        // Step 4: Send SUCCESS first so the GUI clears and sets up the
+        // room view BEFORE history arrives. Previously history was sent
+        // first and then SUCCESS cleared the window, wiping the history.
+       sendJoinSuccess(handler, username, roomName, newRoom);
 
-        // ── Step 5: Confirm join success (send before announce) ───────────
-        sendJoinSuccess(handler, username, roomName, newRoom);
+// Small delay so the client GUI finishes processing SUCCESS
+// (clears chat, sets room label) before history arrives.
+final String roomNameFinal = roomName;
+final List<String> history = newRoom.getHistory();
+if (!history.isEmpty()) {
+    new Thread(() -> {
+        try { Thread.sleep(200); } catch (InterruptedException ignored) {}
+        String historyContent = String.join("\n", history);
+        Message histMsg = new Message(
+                Message.Type.HISTORY_LOAD,
+                "Server", username, historyContent);
+        histMsg.setRoomName(roomNameFinal);
+        handler.sendMessage(histMsg);
+    }, "RoomHistoryDeliveryThread").start();
+}
 
-        // ── Step 6: Announce AFTER addMember so joiner doesn't see it ─────
-        newRoom.announceToRoom(username + " has joined the room.", nowTime());
-
-        // ── Step 7: Update room member lists and room list counts ──────────
+        // Step 7: Update room member lists and room list counts
         sendRoomUserList(newRoom);
         broadcastRoomList();
         if (onRoomUpdate != null) onRoomUpdate.run();
     }
 
-    /** Sends the SUCCESS message that tells the client they joined. */
     private void sendJoinSuccess(ClientHandler handler, String username,
                                  String roomName, ChatRoom room) {
         Message successMsg = new Message(
@@ -373,10 +376,6 @@ public class ChatServer {
         handler.sendMessage(successMsg);
     }
 
-    /**
-     * FIX #3 (partial): leaveRoom also calls broadcastRoomList() so counts
-     * update everywhere immediately.
-     */
     private void leaveRoom(ClientHandler handler,
                            String username, String roomName) {
         ChatRoom room = chatRooms.get(roomName);
@@ -398,22 +397,24 @@ public class ChatServer {
 
         sendRoomUserList(room);
         broadcastRoomList();
-        // NEW: client returned to Lobby — push full user list so their
-        // Online Users panel immediately shows everyone, not just old room members.
+
+        // Client returned to Lobby — push full user list immediately
         sendUserListToClient(handler);
+
+        // Re-send lobby history so the client can read old lobby messages
+        // after returning from a room (GUI clears chat on room switch).
+        sendGroupHistoryToClient(handler);
+
         if (onRoomUpdate != null) onRoomUpdate.run();
     }
 
     // ── Typing indicator ───────────────────────────────────────────────────
-    /**
-     * Forwards the TYPING message only to members of the same room
-     * (or all lobby clients if no room). Excludes the sender.
-     */
     private void handleTypingIndicator(Message message) {
         String sender   = message.getSender();
         String roomName = message.getRoomName();
 
         if (roomName != null && !roomName.isEmpty()) {
+            // Room typing — only send to members of that room
             ChatRoom room = chatRooms.get(roomName);
             if (room == null) return;
             for (ClientHandler member : room.getMembers()) {
@@ -422,19 +423,38 @@ public class ChatServer {
                 }
             }
         } else {
+            // Lobby typing — only send to lobby clients
             for (Map.Entry<String, ClientHandler> entry
                     : connectedClients.entrySet()) {
-                if (!entry.getKey().equals(sender)) {
+                if (!entry.getKey().equals(sender)
+                        && entry.getValue().getCurrentRoom() == null) {
                     entry.getValue().sendMessage(message);
                 }
             }
         }
     }
 
-    // ── Helpers ────────────────────────────────────────────────────────────
+    // ── Broadcast helpers ──────────────────────────────────────────────────
+
+    /**
+     * Sends to ALL connected clients regardless of room.
+     * Used for system join/leave announcements only.
+     */
     private void broadcastToAll(Message message) {
         for (ClientHandler handler : connectedClients.values()) {
             handler.sendMessage(message);
+        }
+    }
+
+    /**
+     * Sends ONLY to clients currently in the Lobby (currentRoom == null).
+     * Used for lobby chat messages so users inside rooms don't see them.
+     */
+    private void broadcastToLobby(Message message) {
+        for (ClientHandler handler : connectedClients.values()) {
+            if (handler.getCurrentRoom() == null) {
+                handler.sendMessage(message);
+            }
         }
     }
 
@@ -461,26 +481,48 @@ public class ChatServer {
                 Message.Type.SERVER_INFO, "Server", null, text);
         groupHistory.appendMessage("[" + sysMsg.getTimestamp()
                 + "] *** " + text + " ***");
+        // System messages go to ALL clients
         broadcastToAll(sysMsg);
     }
 
     /**
-     * Broadcasts the global connected-user list to ALL clients.
-     * Lobby clients rely on this to populate their Online Users panel.
+     * Sends the correct user list to each client based on their location:
+     * - Lobby clients  → full global user list
+     * - Room clients   → their room's member list
+     *
+     * This fixes the Online Users panel being empty in the Lobby when a
+     * room update fires and overwrites the global list.
      */
     private void broadcastUserList() {
         Set<String> unique = new LinkedHashSet<>(connectedClients.keySet());
-        String userList = String.join(",", unique);
-        Message listMsg = new Message(
-                Message.Type.USER_LIST, "Server", null, userList);
-        broadcastToAll(listMsg);
+        String globalUserList = String.join(",", unique);
+
+        for (ClientHandler handler : connectedClients.values()) {
+            if (handler.getCurrentRoom() == null) {
+                // Client is in Lobby — send the full global user list
+                Message listMsg = new Message(
+                        Message.Type.USER_LIST, "Server",
+                        handler.getUsername(), globalUserList);
+                handler.sendMessage(listMsg);
+            } else {
+                // Client is in a room — send their room's member list
+                // so their Online Users panel stays accurate for their room
+                ChatRoom room = chatRooms.get(handler.getCurrentRoom());
+                if (room != null) {
+                    Message roomListMsg = new Message(
+                            Message.Type.USER_LIST, "Server",
+                            handler.getUsername(),
+                            "ROOM:" + room.getName() + ":"
+                                    + room.getMemberNames());
+                    handler.sendMessage(roomListMsg);
+                }
+            }
+        }
     }
 
     /**
-     * NEW: Sends the global user list to ONE specific client immediately.
-     * Called right after registerClient() so the new client's Online Users
-     * panel fills in without waiting for the next broadcast event.
-     * Also called when a client leaves a room back to the Lobby.
+     * Sends the global user list to ONE specific client immediately.
+     * Called right after registerClient() and when returning from a room.
      */
     private void sendUserListToClient(ClientHandler handler) {
         Set<String> unique = new LinkedHashSet<>(connectedClients.keySet());
@@ -521,7 +563,7 @@ public class ChatServer {
     }
 
     /**
-     * FIX #5: Sends room-specific member list only to members of that room.
+     * Sends room-specific member list only to members of that room.
      * Format: "ROOM:RoomName:alice,bob"
      */
     private void sendRoomUserList(ChatRoom room) {
@@ -534,6 +576,10 @@ public class ChatServer {
         }
     }
 
+    /**
+     * Sends lobby group history to one client.
+     * Called on first connect (with delay) AND when returning from a room.
+     */
     private void sendGroupHistoryToClient(ClientHandler handler) {
         List<String> history = groupHistory.loadHistory();
         if (history.isEmpty()) return;
@@ -552,7 +598,6 @@ public class ChatServer {
                 "⚠ " + errorText));
     }
 
-    /** Returns current time as a formatted string. */
     private String nowTime() {
         return java.time.LocalTime.now().format(
                 java.time.format.DateTimeFormatter.ofPattern("hh:mm a"));

@@ -170,3 +170,60 @@
 [04:49 AM] *** alice has left the chat. ***
 [04:49 AM] *** yasser has left the chat. ***
 [04:49 AM] *** bob has left the chat. ***
+[05:25 AM] *** yasser has joined the chat! ***
+[05:26 AM] *** bob has joined the chat! ***
+[05:26 AM] *** alice has joined the chat! ***
+[05:27 AM] *** bob has left the chat. ***
+[05:31 AM] *** yasser has joined the chat! ***
+[05:32 AM] *** bob has joined the chat! ***
+[05:32 AM] *** alice has joined the chat! ***
+[05:32 AM] alice: mic test
+[05:35 AM] *** yasser has left the chat. ***
+[05:35 AM] *** alice has left the chat. ***
+[05:35 AM] *** bob has left the chat. ***
+[01:03 PM] *** yasser has joined the chat! ***
+[01:04 PM] *** bob has joined the chat! ***
+[01:04 PM] bob: mic test
+[01:04 PM] yasser: mic yest
+[01:05 PM] bob: random room
+[01:06 PM] *** alice has joined the chat! ***
+[01:07 PM] alice: i am alice im here in the lobby
+[01:10 PM] *** alice has left the chat. ***
+[01:10 PM] *** bob has left the chat. ***
+[01:10 PM] *** yasser has left the chat. ***
+[01:11 PM] *** yasser has joined the chat! ***
+[01:12 PM] *** bob has joined the chat! ***
+[01:12 PM] bob: bob-lobby room
+[01:14 PM] *** alice has joined the chat! ***
+[01:18 PM] *** bob has left the chat. ***
+[01:22 PM] *** yasser has joined the chat! ***
+[01:22 PM] *** bob has joined the chat! ***
+[01:22 PM] bob: this is bob we are here in the lobby
+[01:23 PM] *** alice has joined the chat! ***
+[01:25 PM] alice: alice -lobby
+[01:25 PM] alice: mic test
+[01:26 PM] alice: bob and yasser can ready the old conve
+[01:27 PM] *** bob has left the chat. ***
+[01:27 PM] *** yasser has left the chat. ***
+[01:28 PM] *** yasser has joined the chat! ***
+[01:28 PM] *** bob has joined the chat! ***
+[01:31 PM] yasser: test mic
+[01:31 PM] *** bob has left the chat. ***
+[01:32 PM] *** yasser has left the chat. ***
+[01:32 PM] *** alice has left the chat. ***
+[01:34 PM] *** yasser has joined the chat! ***
+[01:34 PM] yasser: mic test lobby
+[01:34 PM] *** bob has joined the chat! ***
+[01:34 PM] bob: mic test
+[01:35 PM] *** alice has joined the chat! ***
+[01:36 PM] *** yasser has left the chat. ***
+[01:36 PM] *** yasser has joined the chat! ***
+[01:45 PM] *** yasser has joined the chat! ***
+[01:45 PM] yasser: hello
+[01:45 PM] *** alice has joined the chat! ***
+[01:46 PM] yasser: hello
+[01:47 PM] *** alice has left the chat. ***
+[01:47 PM] *** bob has joined the chat! ***
+[01:47 PM] bob: mic-tset bob in the lobbby
+[01:50 PM] *** yasser has joined the chat! ***
+[01:50 PM] *** yasser has left the chat. ***
